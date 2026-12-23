@@ -1,138 +1,121 @@
-# Time Deposit Refactoring Kata - Take-Home Assignment
+# Time deposits API
 
-## Background
+A Spring Boot service that stores time deposits in PostgreSQL and updates their balances with
+`TimeDepositCalculator`. The calculator was reorganised so that plans are easy to add, and its results
+are the same as before.
 
-At XA Bank, a junior developer implemented the domain logic for a time deposit (savings)
-product. The calculation **works correctly and is running in production**. What is missing is
-everything around it: there is no API and no persistence.
+This is my solution, in Java, to the [time deposit take-home assignment](java/docs/BRIEF.md).
 
-Your job is to build that missing layer around the existing calculator.
+| Where | What |
+|-------|------|
+| [java](java) | The service and its tests |
+| [java/docs/ASSUMPTIONS.md](java/docs/ASSUMPTIONS.md) | What the brief left open and what I assumed |
+| [java/docs/AI_USAGE.md](java/docs/AI_USAGE.md) | How AI was used, the model and the cost |
+| [java/docs/BRIEF.md](java/docs/BRIEF.md) | The original assignment |
+| [java/agents](java/agents) | The rules the AI agent follows in this repository |
 
-The existing `TimeDepositCalculator.updateBalance` method is **functioning correctly** in
-production; keep its behaviour unchanged.
+The other language folders are the unchanged starters from the assignment.
 
-The starter projects in this repository are that developer's original code, and **the code is
-the source of truth**. The description below is here to help you understand what it does — if
-the words and the code ever disagree, the code wins.
+## Run it
 
-## Starters
+You need JDK 17 or later and Maven. Run the commands from the `java` folder:
 
-The same calculator is provided in five languages. **Pick exactly ONE** and build your solution
-in it.
+```bash
+cd java
+```
 
-| Folder | Language | Build / test |
-|--------|----------|--------------|
-| `java/` | Java | `mvn test` |
-| `kotlin/` | Kotlin | `mvn test` |
-| `c#/` | C# | `dotnet test c#/time-deposit-kata-net.sln` |
-| `python/` | Python | `python3 -m unittest` (run from `python/`) |
-| `typescript/` | TypeScript | `yarn test` (this starts Jest in watch mode — press `q` to quit) |
+### Quick demo, without Docker
 
-Prerequisites: JDK 17 for `java/` and `kotlin/` (run `mvn` from inside those folders), .NET 9 for
-`c#/`, Node 16+ for `typescript/`, Python 3 for `python/`.
+```bash
+mvn spring-boot:run -Dspring-boot.run.profiles=h2
+```
 
-Java is the reference implementation. If a port of the calculator ever disagrees with the Java
-numbers, **Java defines what is correct**.
+This uses an in-memory H2 database, so all changes are lost when the application stops.
 
-## Existing behaviour (what the code does)
+### With PostgreSQL
 
-`TimeDepositCalculator.updateBalance` takes the list of time deposits and an as-of date, and
-updates each deposit's balance in place.
+This is the default and needs Docker. Start the database:
 
-All rates are **annual**. The plan rules are:
+```bash
+docker compose up -d --wait
+```
 
-| Plan type (`planType`) | Annual rate | Earns interest when |
-|------------------------|-------------|---------------------|
-| `basic` | 1% | age > 30 days |
-| `student` | 3% | 30 < age < 366 days |
-| `premium` | 5% | age > 45 days |
-| anything else | — | never |
+Then start the application:
 
-- **Age** is the number of whole days between a deposit's `openedDate` and the as-of date.
-- Each call adds one month of interest to the balance: `balance × annualRate / 12`.
-- The interest is **rounded to 2 decimal places with half-up rounding** — in the Java reference
-  `new BigDecimal(interest).setScale(2, RoundingMode.HALF_UP)` — and then added to the balance.
-- No plan earns anything while **age ≤ 30 days**.
-- When a run calculates interest greater than zero for a deposit, the calculator **records the
-  as-of date in `lastInterestAppliedDate`**. It never reads that field back.
-- **Unknown `planType` values earn nothing.**
+```bash
+mvn spring-boot:run
+```
 
-The test files shipped with the starters are placeholders: they construct a deposit and assert
-nothing about its balance.
+To use another database, set `DB_URL`, `DB_USERNAME` and `DB_PASSWORD`.
 
-## What you must build
+Either way, the tables and sample data are created on the first start.
 
-1. **A REST API with exactly two endpoints:**
-   - retrieve all time deposits;
-   - update the balances of all time deposits. This endpoint accepts an **optional date
-     parameter that defaults to today**.
-   - OpenAPI/Swagger documentation (and any health endpoint) does **not** count towards the
-     "exactly two".
-2. **Persistence:** store the time deposits in a database. Seeding that database with your own
-   data is your job and is **not** an endpoint.
-3. **The retrieval endpoint returns each deposit as** `id`, `planType`, `balance`, `openedDate`,
-   `lastInterestAppliedDate`, `withdrawals`.
-4. **Tables:**
+## Call the endpoints from Swagger
 
-   `timeDeposits`
+1. Open <http://localhost:8080/swagger-ui.html>.
+2. Expand **GET /time-deposits**, click **Try it out**, then **Execute** to see all deposits.
+3. Expand **POST /time-deposits/balance-updates** and click **Try it out**. Enter a `date` such as
+   `2026-12-31`, or leave it empty to use today, then click **Execute**. It returns `204`.
+4. Run the `GET` again to see the new balances.
 
-   | Column | Type |
-   |--------|------|
-   | `id` | Integer (primary key) |
-   | `planType` | String (required) |
-   | `openedDate` | Date (required) |
-   | `lastInterestAppliedDate` | Date (nullable) |
-   | `balance` | Decimal (required) |
+Each update adds another month of interest. Swagger shows the contract in
+[openapi.yaml](java/src/main/resources/static/openapi.yaml), and the controller's interface is generated
+from that file.
 
-   `withdrawals`
+The same calls with curl:
 
-   | Column | Type |
-   |--------|------|
-   | `id` | Integer (primary key) |
-   | `timeDepositId` | Integer (foreign key, required) |
-   | `amount` | Decimal (required) |
-   | `date` | Date (required) |
+```bash
+curl http://localhost:8080/time-deposits
+```
 
-## Constraints and limitations
+```bash
+curl -X POST "http://localhost:8080/time-deposits/balance-updates?date=2026-12-31"
+```
 
-- Handling invalid input, unknown plan types, or exceptions is **not required**.
-- The design must be **extensible** to accommodate future complexity in interest calculation.
-- Some details are deliberately left out of the brief — see the Assumptions section below.
+To delete the PostgreSQL database and start again with fresh sample data:
 
-## Code quality
+```bash
+docker compose down -v
+```
 
-- Adhere to SOLID principles, design patterns and clean-code practices where applicable.
-- Use any tools, frameworks or libraries you find suitable.
-- Preferred stack:
-  - Use an OpenAPI Swagger contract.
-  - Embrace Hexagonal Architecture.
-  - Follow atomic commit practices.
-  - Utilise testcontainers.
+## Test it
 
-## AI-assisted development
+Docker must be running, because the database tests start PostgreSQL with Testcontainers.
 
-Set up and use an AI harness or agent workflow throughout the exercise, and document it in
-`AI_USAGE.md`. `AI_USAGE.md` must contain:
+```bash
+mvn test
+```
 
-- the agent setup — a single agent or multiple agents, and briefly what the setup is / what each
-  agent does;
-- the model(s) you used;
-- the cost — approximate subscription or API spend, tokens if known.
+| Test | What it shows |
+|------|---------------|
+| `TimeDepositCalculatorTest` | The calculator still gives the results recorded from the original code |
+| `TimeDepositApiTest`, `OpenApiContractTest` | There are exactly two endpoints, and they match `openapi.yaml` |
+| `TimeDepositRepositoryTest`, `WithdrawalRepositoryTest` | Data is stored and read correctly in PostgreSQL |
+| `ConcurrentUpdateTest` | Overlapping updates do not lose interest |
+| `FailedUpdateTest` | If one deposit cannot be saved, none are changed |
+| `CustomInterestRuleTest` | A new plan works without changing the calculator |
+| `ArchitectureTest` | The package structure below is respected |
 
-## Assumptions
+## Structure
 
-Record your assumptions in `ASSUMPTIONS.md`. Some details are left out of this brief on purpose:
-for each one you notice, write a line or two — what was unclear, what you assumed, and why.
-Assumptions belong only in `ASSUMPTIONS.md`.
+There are two domains, each in its own package:
 
-## Submission
+| Package | `timedeposit` | `withdrawal` |
+|---------|---------------|--------------|
+| `controller` | The two endpoints, the JSON responses in `resource` and their mapper in `mapping`. The interface of the endpoints is generated from `openapi.yaml` | None, because the API has exactly two endpoints |
+| `service` | `TimeDepositService`, the calculator and, in `interest`, one `InterestRule` per plan | `WithdrawalService`, which returns withdrawals by deposit |
+| `repository` | `TimeDepositRepository`, a Spring Data JPA interface | `WithdrawalRepository`, the same |
+| `dto` | A deposit together with its withdrawals | None needed |
+| `util` | Converter that stores balances in whole cents | None needed |
+| `model` | `TimeDeposit`, also the database entity | `Withdrawal`, also the database entity |
 
-- Provide clear instructions on how to trigger the endpoints using the Swagger contract.
-- **Do not** create a pull request or a new branch in the ikigai-digital repository. Fork the
-  repository into your own public GitHub repository and develop the solution there.
-- Email the link to your public GitHub repository.
-- The final solution must include **exactly two API endpoints**.
-- Include `ASSUMPTIONS.md` (see above).
-- Include `AI_USAGE.md` (see above).
-- Include tests that show your work did not change the existing calculator's results. Assert
-  literal expected values; do not re-implement the calculation in the test code.
+This is a layered architecture inside each domain, not strict Hexagonal Architecture. The ideas still
+map: the service and repository interfaces act as ports, and the controller and the implementations
+that Spring Data generates act as adapters. [ASSUMPTIONS.md](java/docs/ASSUMPTIONS.md#architecture) explains
+the choice.
+
+`timedeposit` calls `withdrawal` through `WithdrawalService`; `withdrawal` knows nothing about
+`timedeposit`.
+
+The Spring setup is outside the domains, in `config`. To add a plan, implement `InterestRule` and add
+it to the list in `config.TimeDepositConfiguration`.

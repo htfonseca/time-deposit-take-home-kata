@@ -1,0 +1,6 @@
+# Runs without Docker. The data lives in memory and is lost when the application stops.
+spring:
+  datasource:
+    url: jdbc:h2:mem:timedeposits
+    username: sa
+    password: ""
